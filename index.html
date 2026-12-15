@@ -1,0 +1,419 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Crunchy Corner Rewards</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#090f1e;color:white;font-family:Arial,sans-serif;padding:20px}
+.wrap{max-width:480px;margin:auto}
+h1{color:#ffbd45;text-align:center;margin:15px 0}
+p{color:#cbd5e1;line-height:1.5}
+.card{background:#151f33;padding:18px;border-radius:16px;margin:15px 0}
+input{width:100%;padding:13px;margin:8px 0;border:1px solid #34445f;border-radius:9px;background:#0c1526;color:white}
+button{width:100%;padding:13px;margin:7px 0;border:0;border-radius:9px;background:#ffbd45;color:#111827;font-weight:bold;font-size:15px}
+button:disabled{opacity:.5}
+.secondary{background:#263650;color:white}
+.hidden{display:none}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:15px}
+.stamp{background:#263650;padding:15px 4px;text-align:center;border-radius:10px;font-size:13px}
+.done{background:#176b50}
+.reward{background:#76521c}
+.small{font-size:13px;color:#aab8cc}
+.item{padding:10px;border-bottom:1px solid #34445f;font-size:14px}
+.applyBtn{background:#ffbd45;color:#111827;font-size:16px;padding:16px}
+#applyMessage{margin-top:10px;font-size:14px}
+</style>
+</head>
+
+<body>
+<div class="wrap">
+
+<h1>THE CRUNCHY CORNER</h1>
+<p style="text-align:center">Your Rewards • Every Visit Counts</p>
+
+<div class="card" id="authBox">
+<h3 id="authTitle">Customer Login</h3>
+<input id="name" placeholder="Your name">
+<input id="password" type="password" placeholder="Create / Enter password">
+<button id="mainAuth" onclick="loginOrSignup()">Login</button>
+<button class="secondary" onclick="toggleAuth()">Create New Account</button>
+<p class="small">Use the same name and password whenever you log in.</p>
+</div>
+
+<div id="dashboard" class="hidden">
+
+<div class="card">
+<p>Welcome,</p>
+<h2 id="customerName">Customer</h2>
+<p id="progressText"></p>
+<div class="grid" id="stampGrid"></div>
+<p id="rewardText" style="margin-top:15px;color:#ffcf70"></p>
+</div>
+
+<div class="card">
+<h3>🎁 Apply for Checkpoint</h3>
+<p class="small">
+Visit The Crunchy Corner and tap Apply to send your checkpoint request to the admin.
+</p>
+
+<button class="applyBtn" id="applyButton" onclick="applyCheckpoint()">
+APPLY FOR CHECKPOINT
+</button>
+
+<p id="applyMessage"></p>
+</div>
+
+<div class="card">
+<h3>My Requests</h3>
+<div id="requestList">
+<p class="small">Loading...</p>
+</div>
+</div>
+
+<button class="secondary" onclick="logout()">Logout</button>
+
+</div>
+</div>
+
+<script type="module">
+
+import {initializeApp}
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+
+import {
+getAuth,
+createUserWithEmailAndPassword,
+signInWithEmailAndPassword,
+onAuthStateChanged,
+signOut
+}
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+import {
+getFirestore,
+doc,
+setDoc,
+collection,
+addDoc,
+query,
+where,
+onSnapshot,
+getDocs,
+serverTimestamp
+}
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// FIREBASE CONFIG
+const firebaseConfig={
+apiKey:"AIzaSyBROzMZp6uBxHF1vDPuWqfUzcasA3ySSwE",
+authDomain:"the-crunchy-corner.firebaseapp.com",
+databaseURL:"https://the-crunchy-corner-default-rtdb.firebaseio.com",
+projectId:"the-crunchy-corner",
+storageBucket:"the-crunchy-corner.firebasestorage.app",
+messagingSenderId:"592271482374",
+appId:"1:592271482374:web:efcc8b3fe57e7e346ced87",
+measurementId:"G-X8C48BWHQ9"
+};
+
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const db=getFirestore(app);
+
+let signupMode=false;
+let profileUnsub=null;
+let requestsUnsub=null;
+let currentProfile=null;
+let profileReady=false;
+let submitting=false;
+
+// LOGIN ID
+function loginID(name){
+const clean=name.trim().toLowerCase().replace(/[^a-z0-9]/g,"");
+return clean+"@customers.thecrunchycorner.app";
+}
+
+// TOGGLE AUTH
+window.toggleAuth=()=>{
+signupMode=!signupMode;
+
+document.getElementById("authTitle").textContent=
+signupMode?"Create Account":"Customer Login";
+
+document.getElementById("mainAuth").textContent=
+signupMode?"Sign Up":"Login";
+
+document.getElementById("name").value="";
+document.getElementById("password").value="";
+};
+
+// LOGIN / SIGNUP
+window.loginOrSignup=async()=>{
+
+const name=document.getElementById("name").value.trim();
+const password=document.getElementById("password").value;
+
+if(name.length<2){
+alert("Enter a name with at least 2 characters.");
+return;
+}
+
+if(password.length<6){
+alert("Password must be at least 6 characters.");
+return;
+}
+
+const email=loginID(name);
+
+try{
+
+if(signupMode){
+
+const result=await createUserWithEmailAndPassword(
+auth,email,password
+);
+
+await setDoc(doc(db,"customers",result.user.uid),{
+name:name,
+checkpoints:[1,2],
+createdAt:serverTimestamp()
+});
+
+alert("Account created successfully!");
+
+}else{
+
+await signInWithEmailAndPassword(auth,email,password);
+
+}
+
+}catch(e){
+
+alert(
+e.code==="auth/email-already-in-use"
+?"This name is already registered. Please login."
+:e.code==="auth/invalid-credential"
+?"Incorrect name or password."
+:e.message
+);
+
+}
+};
+
+// AUTH STATE
+onAuthStateChanged(auth,async user=>{
+
+document.getElementById("authBox").classList.toggle("hidden",!!user);
+document.getElementById("dashboard").classList.toggle("hidden",!user);
+
+if(profileUnsub){
+profileUnsub();
+profileUnsub=null;
+}
+
+if(requestsUnsub){
+requestsUnsub();
+requestsUnsub=null;
+}
+
+currentProfile=null;
+profileReady=false;
+submitting=false;
+
+const applyButton=document.getElementById("applyButton");
+applyButton.disabled=false;
+applyButton.textContent="APPLY FOR CHECKPOINT";
+document.getElementById("applyMessage").textContent="";
+
+if(!user)return;
+
+const customerRef=doc(db,"customers",user.uid);
+
+profileUnsub=onSnapshot(customerRef,snap=>{
+
+if(!snap.exists()){
+if(!profileReady)return;
+alert("Customer profile not found.");
+return;
+}
+
+profileReady=true;
+currentProfile=snap.data();
+renderDashboard();
+
+},err=>console.error(err));
+
+// CUSTOMER REQUESTS
+const q=query(
+collection(db,"checkpointRequests"),
+where("uid","==",user.uid)
+);
+
+requestsUnsub=onSnapshot(q,snap=>{
+
+const list=document.getElementById("requestList");
+
+if(snap.empty){
+list.innerHTML='<p class="small">No requests yet.</p>';
+return;
+}
+
+const items=snap.docs.map(d=>({
+id:d.id,
+...d.data()
+}));
+
+items.sort((a,b)=>
+(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)
+);
+
+list.innerHTML=items.map(r=>`
+
+<div class="item">
+Checkpoint ${r.checkpoint} —
+<b style="color:${
+r.status==="approved"?"#4ade80":
+r.status==="rejected"?"#fb7185":"#facc15"
+}">
+${r.status||"pending"}
+</b>
+</div>
+
+`).join("");
+
+},err=>console.error(err));
+
+});
+
+// DASHBOARD
+function renderDashboard(){
+
+if(!currentProfile)return;
+
+const done=currentProfile.checkpoints||[1,2];
+const count=done.length;
+
+document.getElementById("customerName").textContent=
+currentProfile.name||"Customer";
+
+document.getElementById("progressText").textContent=
+`${count} of 7 checkpoints completed`;
+
+document.getElementById("stampGrid").innerHTML=
+Array.from({length:8},(_,i)=>{
+
+const n=i+1;
+
+if(n===8){
+return `<div class="stamp reward">
+${count>=7?"🎁 Unlocked":"🎁 Reward"}
+</div>`;
+}
+
+return `
+<div class="stamp ${done.includes(n)?"done":""}">
+${done.includes(n)?"✓":"○"}<br>${n}
+</div>
+`;
+
+}).join("");
+
+document.getElementById("rewardText").textContent=
+count>=7
+?"🎉 Congratulations! Your reward is unlocked!"
+:`Only ${Math.max(0,7-count)} more approved checkpoint(s) until your reward.`;
+
+}
+
+// APPLY CHECKPOINT
+window.applyCheckpoint=async()=>{
+
+const msg=document.getElementById("applyMessage");
+const btn=document.getElementById("applyButton");
+
+if(submitting)return;
+
+const user=auth.currentUser;
+
+if(!user||!profileReady||!currentProfile){
+msg.textContent="Please wait for your profile to load.";
+return;
+}
+
+const checkpoints=currentProfile.checkpoints||[1,2];
+const next=checkpoints.length+1;
+
+if(next>7){
+msg.textContent="🎁 Your reward is already unlocked!";
+return;
+}
+
+submitting=true;
+btn.disabled=true;
+btn.textContent="PLEASE WAIT...";
+
+try{
+
+// CHECK EXISTING PENDING REQUESTS
+const q=query(
+collection(db,"checkpointRequests"),
+where("uid","==",user.uid)
+);
+
+const existing=await getDocs(q);
+
+if(existing.docs.some(d=>d.data().status==="pending")){
+
+msg.textContent="You already have a pending request. Please wait for admin approval.";
+return;
+
+}
+
+// CREATE FIREBASE REQUEST
+await addDoc(collection(db,"checkpointRequests"),{
+
+uid:user.uid,
+customerName:currentProfile.name||"Customer",
+checkpoint:next,
+status:"pending",
+createdAt:serverTimestamp()
+
+});
+
+msg.textContent=
+`✅ Checkpoint ${next} request sent! Waiting for admin approval.`;
+
+}catch(e){
+
+console.error(e);
+msg.textContent="Request failed: "+e.message;
+
+}finally{
+
+submitting=false;
+btn.disabled=false;
+btn.textContent="APPLY FOR CHECKPOINT";
+
+}
+
+};
+
+// LOGOUT
+window.logout=async()=>{
+
+if(profileUnsub)profileUnsub();
+if(requestsUnsub)requestsUnsub();
+
+profileUnsub=null;
+requestsUnsub=null;
+
+await signOut(auth);
+
+};
+
+</script>
+</body>
+</html>
